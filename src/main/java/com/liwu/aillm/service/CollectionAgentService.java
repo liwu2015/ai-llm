@@ -5,15 +5,29 @@ import com.liwu.aillm.tool.RagRetrieveTool;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.service.AiServices;
+import dev.langchain4j.service.MemoryId;
+import dev.langchain4j.service.UserMessage;
 import org.springframework.stereotype.Service;
 
+import java.util.UUID;
+
 /**
+ * 催收智能坐席 Agent 服务。
+ *
+ * <p>对话记忆按会话隔离：由 {@code chatMemoryProvider} 为每个 memoryId 创建独立的
+ * 记忆窗口，避免单例 Agent 共享同一段记忆造成不同用户串话。</p>
+ *
  * @Author: liwu
  * @Description:
  * @Date: Create in 17:09 2026/7/10
  */
 @Service
 public class CollectionAgentService {
+
+    /**
+     * 单个会话保留的最大消息条数（用户消息 + 模型回复合计）
+     */
+    private static final int MAX_MESSAGES_PER_SESSION = 10;
 
     private final CollectionSupportAgent agent;
 
@@ -32,16 +46,34 @@ public class CollectionAgentService {
         agent = AiServices.builder(CollectionSupportAgent.class)
                 .chatModel(chatModel)
                 .systemMessage(systemPrompt)
-                .chatMemory(MessageWindowChatMemory.withMaxMessages(10))
+                // 每个 memoryId 一份独立记忆，替代原来全实例共享的单个 ChatMemory
+                .chatMemoryProvider(memoryId -> MessageWindowChatMemory.withMaxMessages(MAX_MESSAGES_PER_SESSION))
                 .tools(collectionQueryTool, ragRetrieveTool)
                 .build();
     }
 
-    public String chat(String userMsg) {
-        return agent.chat(userMsg);
+    /**
+     * 处理一轮对话。
+     *
+     * @param userId    当前登录用户，用于隔离记忆
+     * @param sessionId 会话标识，同一用户多轮对话传同一值；为空时生成一次性会话
+     * @param userMsg   用户问题
+     * @return 模型回答
+     */
+    public String chat(String userId, String sessionId, String userMsg) {
+        String session = (sessionId == null || sessionId.isBlank())
+                ? UUID.randomUUID().toString()
+                : sessionId;
+        // memoryId 带上用户维度：即使拿到别人的 sessionId，也读不到对方的记忆
+        return agent.chat(userId + ":" + session, userMsg);
     }
 
     public interface CollectionSupportAgent {
-        String chat(String userQuestion);
+
+        /**
+         * @param sessionId     会话标识，决定使用哪一份对话记忆
+         * @param userQuestion  用户问题
+         */
+        String chat(@MemoryId String sessionId, @UserMessage String userQuestion);
     }
 }
