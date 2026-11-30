@@ -1,13 +1,13 @@
-package com.liwu.aillm.entity;
+package com.liwu.mcp.entity;
 
 import lombok.Data;
 
 import java.math.BigDecimal;
 
 /**
- * @Author: liwu
- * @Description:
- * @Date: Create in 17:05 2026/7/10
+ * 客户欠款信息。
+ *
+ * @author liwu
  */
 @Data
 public class CustomerDebt {
@@ -21,4 +21,5 @@ public class CustomerDebt {
     private BigDecimal remainAmount;
     private Integer overdueDay;
     private String productName;
+
 }

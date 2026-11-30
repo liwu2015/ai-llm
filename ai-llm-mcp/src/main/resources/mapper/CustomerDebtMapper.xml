@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.liwu.mcp.mapper.CustomerDebtMapper">
+
+    <select id="selectByCustomerNo" resultType="com.liwu.mcp.entity.CustomerDebt">
+        SELECT id,
+               customer_no,
+               customer_name,
+               phone,
+               id_card,
+               total_amount,
+               remain_amount,
+               overdue_day,
+               product_name
+        FROM t_customer_debt
+        WHERE customer_no = #{customerNo}
+        LIMIT 1
+    </select>
+
+</mapper>

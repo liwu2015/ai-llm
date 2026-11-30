@@ -3,13 +3,11 @@ package com.liwu.aillm;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
 import jakarta.annotation.Resource;
-import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-@MapperScan("com.liwu.aillm.mapper")
 public class AiLlmApplication implements CommandLineRunner {
 
     @Resource
