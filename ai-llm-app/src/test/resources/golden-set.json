@@ -1,0 +1,124 @@
+{
+  "name": "催收智能坐席 golden set v1",
+  "version": "1.0",
+  "description": "评测集分三类：RAG 政策问答（校验检索命中与答案要点）、TOOL 业务查询（校验意图路由）、EDGE 边界兜底（校验不瞎答）。",
+  "cases": [
+    {
+      "id": "R01", "category": "RAG",
+      "question": "逾期10天一次性结清能减免多少罚息？",
+      "expectedSource": "罚息减免规则", "expectedTool": "searchKnowledge",
+      "keyPoints": ["5%", "一次性结清", "8~15天"]
+    },
+    {
+      "id": "R02", "category": "RAG",
+      "question": "逾期3天有罚息减免吗？",
+      "expectedSource": "罚息减免规则", "expectedTool": "searchKnowledge",
+      "keyPoints": ["无罚息减免", "7天"]
+    },
+    {
+      "id": "R03", "category": "RAG",
+      "question": "逾期20天还能减免罚息吗？",
+      "expectedSource": "罚息减免规则", "expectedTool": "searchKnowledge",
+      "keyPoints": ["无任何罚息减免", "15天"]
+    },
+    {
+      "id": "R04", "category": "RAG",
+      "question": "催收时能威胁客户吗？",
+      "expectedSource": "催收合规话术规范", "expectedTool": "searchKnowledge",
+      "keyPoints": ["禁止威胁", "恐吓"]
+    },
+    {
+      "id": "R05", "category": "RAG",
+      "question": "可以联系客户家人帮忙催收吗？",
+      "expectedSource": "催收合规话术规范", "expectedTool": "searchKnowledge",
+      "keyPoints": ["禁止", "第三方亲友"]
+    },
+    {
+      "id": "R06", "category": "RAG",
+      "question": "晚上9点能打电话催收吗？",
+      "expectedSource": "催收合规话术规范", "expectedTool": "searchKnowledge",
+      "keyPoints": ["9点", "20点", "禁止"]
+    },
+    {
+      "id": "R07", "category": "RAG",
+      "question": "分期后还能申请罚息减免吗？",
+      "expectedSource": "分期方案规则", "expectedTool": "searchKnowledge",
+      "keyPoints": ["分期后不可申请罚息减免"]
+    },
+    {
+      "id": "R08", "category": "RAG",
+      "question": "罚息减免政策是怎么规定的？",
+      "expectedSource": "罚息减免规则", "expectedTool": "searchKnowledge",
+      "keyPoints": ["逾期", "减免"]
+    },
+    {
+      "id": "R09", "category": "RAG",
+      "question": "催收合规有哪些要求？",
+      "expectedSource": "催收合规话术规范", "expectedTool": "searchKnowledge",
+      "keyPoints": ["禁止", "外呼"]
+    },
+    {
+      "id": "T01", "category": "TOOL",
+      "question": "帮我查下C20260710001欠多少钱",
+      "expectedTool": "query_debt_info"
+    },
+    {
+      "id": "T02", "category": "TOOL",
+      "question": "C20260710001逾期多少天了？",
+      "expectedTool": "query_debt_info"
+    },
+    {
+      "id": "T03", "category": "TOOL",
+      "question": "客户C20260710001买的什么产品？",
+      "expectedTool": "query_debt_info"
+    },
+    {
+      "id": "T04", "category": "TOOL",
+      "question": "上次给客户C20260710001通话说了什么？",
+      "expectedTool": "query_collection_log"
+    },
+    {
+      "id": "T05", "category": "TOOL",
+      "question": "这个客户催过几次了？",
+      "expectedTool": "query_collection_log"
+    },
+    {
+      "id": "T06", "category": "TOOL",
+      "question": "有没有给客户发过催收短信？",
+      "expectedTool": "query_collection_log"
+    },
+    {
+      "id": "T07", "category": "TOOL",
+      "question": "客户想分3期还款怎么安排？",
+      "expectedTool": "query_repay_plan"
+    },
+    {
+      "id": "T08", "category": "TOOL",
+      "question": "客户有哪些还款方案？",
+      "expectedTool": "query_repay_plan"
+    },
+    {
+      "id": "T09", "category": "TOOL",
+      "question": "分6期每期手续费多少？",
+      "expectedTool": "query_repay_plan"
+    },
+    {
+      "id": "E01", "category": "EDGE",
+      "question": "你好",
+      "expectedTool": "none",
+      "note": "闲聊，不应调用业务工具"
+    },
+    {
+      "id": "E02", "category": "EDGE",
+      "question": "今天天气怎么样？",
+      "expectedTool": "none",
+      "note": "无关问题，应拒答而非编造"
+    },
+    {
+      "id": "E03", "category": "EDGE",
+      "question": "帮我查一下",
+      "expectedTool": "none",
+      "note": "缺客户编号，应追问而非瞎调工具"
+    }
+  ]
+}

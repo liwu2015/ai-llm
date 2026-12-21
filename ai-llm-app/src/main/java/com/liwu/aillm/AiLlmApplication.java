@@ -1,6 +1,7 @@
 package com.liwu.aillm;
 
 import dev.langchain4j.data.document.Document;
+import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
 import jakarta.annotation.Resource;
 import org.springframework.boot.CommandLineRunner;
@@ -37,9 +38,10 @@ public class AiLlmApplication implements CommandLineRunner {
                 分3期手续费0.8%/期，分6期1.2%/期，分期后不可申请罚息减免。
                 """;
 
-            Document doc1 = Document.from(rule1);
-            Document doc2 = Document.from(rule2);
-            Document doc3 = Document.from(rule3);
+            // 打 source 标签：评测时据此判断检索是否命中正确知识片段
+            Document doc1 = Document.from(rule1, Metadata.from("source", "罚息减免规则"));
+            Document doc2 = Document.from(rule2, Metadata.from("source", "催收合规话术规范"));
+            Document doc3 = Document.from(rule3, Metadata.from("source", "分期方案规则"));
             ingestor.ingest(doc1, doc2, doc3);
         } catch (Exception e) {
             System.out.println(e.getMessage());
