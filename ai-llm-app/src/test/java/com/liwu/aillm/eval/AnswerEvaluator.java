@@ -78,6 +78,46 @@ public final class AnswerEvaluator {
     }
 
     /**
+     * 用 judge agent 跑评测：不依赖 MCP 服务，只挂本地检索工具。
+     * 与 {@link #evaluate(List, CollectionAgentService)} 打分逻辑相同，区别只在 Agent 来源。
+     */
+    public static Result evaluateWithAgent(List<GoldenCase> cases, JudgeAgent agent) {
+        List<GoldenCase> ragCases = cases.stream()
+                .filter(c -> "RAG".equals(c.category()))
+                .filter(c -> c.keyPoints() != null && !c.keyPoints().isEmpty())
+                .toList();
+
+        int totalPoints = 0;
+        int hitPoints = 0;
+        List<String> details = new ArrayList<>();
+
+        for (GoldenCase c : ragCases) {
+            String answer;
+            try {
+                answer = agent.chat("e2e-" + UUID.randomUUID(), c.question());
+            } catch (Exception e) {
+                details.add(String.format("| %s | %s | 调用失败: %s |%n", c.id(), c.question(), e.getMessage()));
+                totalPoints += c.keyPoints().size();
+                continue;
+            }
+            int hit = 0;
+            for (String point : c.keyPoints()) {
+                totalPoints++;
+                if (answer.contains(point)) {
+                    hitPoints++;
+                    hit++;
+                }
+            }
+            String safe = answer.replace("\n", " ").substring(0, Math.min(80, answer.length()));
+            details.add(String.format("| %s | %s | %d/%d | %s |%n",
+                    c.id(), c.question(), hit, c.keyPoints().size(), safe));
+        }
+        return new Result(ragCases.size(), totalPoints, hitPoints,
+                totalPoints == 0 ? 0 : (double) hitPoints / totalPoints,
+                List.copyOf(details));
+    }
+
+    /**
      * 纯模型版 judge：不依赖 MCP，用一个只挂检索工具的轻量 Agent 跑答案。
      * 供无 MCP 环境、但有 key 时做端到端冒烟。
      */

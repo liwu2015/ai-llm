@@ -1,10 +1,12 @@
 package com.liwu.aillm.eval;
 
 import com.liwu.aillm.rag.ReRanker;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingStore;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,8 +46,17 @@ class GoldenSetEvalTest {
     @Autowired
     private ReRanker reRanker;
 
+    @Autowired
+    private ChatModel chatModel;
+
+    @Autowired
+    private EmbeddingStore<TextSegment> embeddingStore;
+
     @Value("${DEEPSEEK_API_KEY:}")
     private String apiKey;
+
+    @Value("${spring.ai.deepseek.api-key:}")
+    private String configuredKey;
 
     private static Path reportPath() {
         Path cwd = Path.of(System.getProperty("user.dir"));
@@ -108,13 +119,19 @@ class GoldenSetEvalTest {
                 + "（「联系家人」「晚上9点」「买的什么产品」「分3期」）。v2 补齐同义词后重跑，"
                 + "同一份评测集准确率提升——这就是评测驱动迭代的证据。\n\n");
 
-        // 三、端到端（占位）
+        // 三、端到端答案评测（有 key 就跑，无 key 跳过）
         md.append("## 三、端到端答案评测（需 DEEPSEEK_API_KEY）\n\n");
-        if (apiKey == null || apiKey.isBlank()) {
-            md.append("> 未配置 key，本次跳过。配置 `DEEPSEEK_API_KEY` 并启动 MCP 服务后，"
-                    + "去掉下面测试的跳过开关即可跑要点覆盖率。\n\n");
+        boolean hasKey = isRealKey(configuredKey) || isRealKey(apiKey);
+        if (hasKey) {
+            AnswerEvaluator.Result e2e = runEndToEnd(cases);
+            md.append(String.format("**要点覆盖率：%.1f%% (%d/%d)**%n%n",
+                    e2e.coverage() * 100, e2e.hitPoints(), e2e.totalPoints()));
+            md.append("| 用例 | 问题 | 要点命中 | 答案摘要 |\n|---|---|---|---|\n");
+            e2e.details().forEach(md::append);
+            md.append("\n> 走 judge agent 模式：只挂本地检索工具，不依赖 MCP 服务。"
+                    + "要点命中数 / 总要点数 = 覆盖率；未命中说明模型漏答了该规则的关键信息。\n\n");
         } else {
-            md.append("> 已配置 key。端到端评测见 `AnswerEvaluator`，需 MCP 服务在 8081 端口运行。\n\n");
+            md.append("> 未配置 key，本次跳过。设置环境变量 `DEEPSEEK_API_KEY` 后重跑即可自动执行。\n\n");
         }
 
         md.append("## 四、工程化能力（面试可讲）\n\n");
@@ -154,10 +171,22 @@ class GoldenSetEvalTest {
         System.out.println("报告已写入: " + report.toAbsolutePath());
     }
 
-    @Test
-    void endToEndAnswerEval() {
-        // 端到端需要真实 key + MCP 服务，本机无 key 时跳过；有 key 时也不会在此自动跑，
-        // 因为需要真实 MCP 数据源（8081）。保留开关，配好环境后移除 assumeTrue 即可。
-        Assumptions.assumeTrue(false, "端到端评测需真实 key + MCP 服务，按需手动开启");
+    private AnswerEvaluator.Result runEndToEnd(List<GoldenCase> cases) {
+        // judge agent 模式：只挂本地检索工具，不依赖 MCP 服务
+        var judge = AnswerEvaluator.buildJudgeAgent(chatModel, question -> {
+            var matches = embeddingStore.search(dev.langchain4j.store.embedding.EmbeddingSearchRequest.builder()
+                    .queryEmbedding(embeddingModel.embed(question).content())
+                    .maxResults(3)
+                    .minScore(0.0)
+                    .build()).matches();
+            return matches.stream()
+                    .map(m -> m.embedded().text())
+                    .collect(java.util.stream.Collectors.joining("\n====\n"));
+        });
+        return AnswerEvaluator.evaluateWithAgent(cases, judge);
+    }
+
+    private static boolean isRealKey(String key) {
+        return key != null && !key.isBlank() && !"test-key".equals(key);
     }
 }
