@@ -2,6 +2,7 @@ package com.liwu.aillm.controller;
 
 import com.liwu.aillm.auth.AuthInterceptor;
 import com.liwu.aillm.service.CollectionAgentService;
+import com.liwu.aillm.springai.SpringAiAgentService;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -19,6 +20,9 @@ public class CollectionAgentController {
     @Resource
     private CollectionAgentService collectionAgentService;
 
+    @Resource
+    private SpringAiAgentService springAiAgentService;
+
     /**
      * 催收代理聊天接口（需登录，Header 带 Authorization: Bearer token）
      * http://127.0.0.1:8080/agent/collection/chat?sessionId=u1001&question=C20260710001逾期12天一次性结清有罚息减免吗
@@ -33,5 +37,17 @@ public class CollectionAgentController {
                        @RequestParam(required = false) String sessionId,
                        @RequestParam String question) {
         return collectionAgentService.chat(userId, sessionId, question);
+    }
+
+    /**
+     * Spring AI 版同场景 Agent，用于与 LangChain4j 版对比。
+     * 同样接白名单鉴权、同样的会话隔离语义，抽象方式不同（Advisor 链 vs AiServices）。
+     * http://127.0.0.1:8080/agent/collection/spring-ai/chat?sessionId=s1&question=C20260710001逾期12天能减免罚息吗
+     */
+    @GetMapping("/agent/collection/spring-ai/chat")
+    public String springAiChat(@RequestAttribute(AuthInterceptor.ATTR_USER_ID) String userId,
+                               @RequestParam(required = false) String sessionId,
+                               @RequestParam String question) {
+        return springAiAgentService.chat(userId, sessionId, question);
     }
 }

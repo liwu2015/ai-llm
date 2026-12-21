@@ -13,26 +13,14 @@
     <description>催收智能坐席 Agent 应用，通过 MCP 调用 ai-llm-mcp 的业务工具</description>
     <properties>
         <java.version>21</java.version>
-        <spring-ai.version>2.0.0-RC2</spring-ai.version>
-        <langchain4j.version>1.11.8</langchain4j.version>
-        <mcp-sdk.version>2.1.0</mcp-sdk.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
+        <langchain4j.version>1.25.0</langchain4j.version>
+        <mcp-sdk.version>2.2.1</mcp-sdk.version>
     </properties>
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-amqp</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-elasticsearch</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -64,21 +52,6 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-amqp-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-elasticsearch-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-restclient-test</artifactId>
             <scope>test</scope>
         </dependency>
@@ -97,6 +70,13 @@
             <artifactId>langchain4j-open-ai</artifactId>
             <version>${langchain4j.version}</version>
         </dependency>
+        <!--
+          本地 embedding 模型刻意保留 1.11.8-beta19 + tokenizers 0.28.0：
+          1.25.x 配套的 DJL tokenizers 0.40 在本机（macOS + JDK 21/23）加载原生库报
+          "Unexpected flavor: cpu"，向量化直接失败；该模块仅用于本地 RAG 演示，
+          升级无收益。LangChain4j core / open-ai 已升到 1.25.0，与此模块 API 兼容，
+          经 AgentSmokeTest 验证向量化与检索链路均正常。生产应换成远程 embedding API。
+        -->
         <dependency>
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-embeddings-all-minilm-l6-v2</artifactId>
