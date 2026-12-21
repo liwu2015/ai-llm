@@ -1,5 +1,7 @@
 package com.liwu.aillm.eval;
 
+import com.liwu.aillm.rag.ReRanker;
+import com.liwu.aillm.rag.ReRanker.RankedSegment;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
@@ -17,9 +19,8 @@ import java.util.Objects;
 /**
  * 离线检索评测：不依赖 API key，纯本地 embedding 跑 RAG 召回质量。
  *
- * <p>指标：hit@1（top1 命中率）、hit@3（top3 命中率）、MRR（平均倒数排名）、
- * 平均 top1 相似度。自带独立向量库并就地 ingest 规则文档，保证评测可重复、
- * 不受 Spring 容器启动状态影响。</p>
+ * <p>同一份向量库、同一批用例，跑两遍——重排前（纯向量召回）vs 重排后（语义+词法融合），
+ * 直接量化重排带来的 hit@1 提升，这是评测驱动迭代的证据。</p>
  *
  * @author liwu
  */
@@ -33,11 +34,8 @@ public final class RetrievalEvaluator {
 
     public record Result(
             int total,
-            int hit1,
-            int hit3,
-            double mrr,
-            double avgTop1Score,
-            String details
+            int hit1, int hit3, double mrr, double avgTop1Score, String details,
+            int baseHit1, int baseHit3, double baseMrr, String baseDetails
     ) {
         public double hit1Rate() {
             return total == 0 ? 0 : (double) hit1 / total;
@@ -46,10 +44,17 @@ public final class RetrievalEvaluator {
         public double hit3Rate() {
             return total == 0 ? 0 : (double) hit3 / total;
         }
+
+        public double baseHit1Rate() {
+            return total == 0 ? 0 : (double) baseHit1 / total;
+        }
+
+        public double baseHit3Rate() {
+            return total == 0 ? 0 : (double) baseHit3 / total;
+        }
     }
 
-    public static Result evaluate(List<GoldenCase> cases, EmbeddingModel embeddingModel) {
-        // 独立向量库：与被测应用隔离，评测自包含
+    public static Result evaluate(List<GoldenCase> cases, EmbeddingModel embeddingModel, ReRanker reRanker) {
         EmbeddingStore<TextSegment> store = new InMemoryEmbeddingStore<>();
         EmbeddingStoreIngestor ingestor = EmbeddingStoreIngestor.builder()
                 .documentSplitter(DocumentSplitters.recursive(300, 60))
@@ -67,47 +72,64 @@ public final class RetrievalEvaluator {
                 .filter(c -> c.expectedSource() != null)
                 .toList();
 
-        int hit1 = 0;
-        int hit3 = 0;
-        double reciprocalRankSum = 0.0;
+        int hit1 = 0, hit3 = 0, baseHit1 = 0, baseHit3 = 0;
+        double reciprocalRankSum = 0.0, baseReciprocalRankSum = 0.0;
         double top1ScoreSum = 0.0;
         StringBuilder details = new StringBuilder();
+        StringBuilder baseDetails = new StringBuilder();
 
         for (GoldenCase c : ragCases) {
             List<EmbeddingMatch<TextSegment>> matches = store.search(
                     EmbeddingSearchRequest.builder()
                             .queryEmbedding(embeddingModel.embed(c.question()).content())
-                            .maxResults(TOP_K)
-                            .minScore(0.0)   // 评测看排序，不过滤低分
+                            .maxResults(10)
+                            .minScore(0.0)
                             .build()).matches();
 
-            int rank = findRank(matches, c.expectedSource());
-            if (rank == 1) {
-                hit1++;
-            }
-            if (rank >= 1 && rank <= TOP_K) {
-                hit3++;
-            }
+            // 基线：纯向量召回 top3
+            List<String> baseSources = matches.stream()
+                    .limit(TOP_K)
+                    .map(m -> m.embedded().metadata().getString(META_SOURCE))
+                    .toList();
+            int baseRank = findRank(baseSources, c.expectedSource());
+            if (baseRank == 1) baseHit1++;
+            if (baseRank >= 1 && baseRank <= TOP_K) baseHit3++;
+            baseReciprocalRankSum += baseRank == 0 ? 0.0 : 1.0 / baseRank;
+            baseDetails.append(String.format("| %s | %s | %s | %s |%n",
+                    c.id(), c.question(), c.expectedSource(),
+                    baseRank == 0 ? "未命中" : "top" + baseRank));
+
+            // 重排后：语义 + 词法融合
+            List<RankedSegment> ranked = reRanker.rerank(c.question(), matches, TOP_K);
+            List<String> sources = ranked.stream().map(RankedSegment::source).toList();
+            int rank = findRank(sources, c.expectedSource());
+            if (rank == 1) hit1++;
+            if (rank >= 1 && rank <= TOP_K) hit3++;
             reciprocalRankSum += rank == 0 ? 0.0 : 1.0 / rank;
             double top1Score = matches.isEmpty() ? 0.0 : matches.get(0).score();
             top1ScoreSum += top1Score;
 
-            details.append(String.format("| %s | %s | %s | %s | %.4f |%n",
+            String rerankScores = ranked.stream()
+                    .map(r -> r.source() + "=" + String.format("%.3f", r.finalScore()))
+                    .reduce((a, b) -> a + ", " + b).orElse("-");
+            details.append(String.format("| %s | %s | %s | %s | %.4f | %s |%n",
                     c.id(), c.question(), c.expectedSource(),
-                    rank == 0 ? "未命中" : "top" + rank, top1Score));
+                    rank == 0 ? "未命中" : "top" + rank, top1Score, rerankScores));
         }
 
         int n = ragCases.size();
         return new Result(n, hit1, hit3,
                 n == 0 ? 0 : reciprocalRankSum / n,
                 n == 0 ? 0 : top1ScoreSum / n,
-                details.toString());
+                details.toString(),
+                baseHit1, baseHit3,
+                n == 0 ? 0 : baseReciprocalRankSum / n,
+                baseDetails.toString());
     }
 
-    private static int findRank(List<EmbeddingMatch<TextSegment>> matches, String expectedSource) {
-        for (int i = 0; i < matches.size(); i++) {
-            String source = matches.get(i).embedded().metadata().getString(META_SOURCE);
-            if (Objects.equals(source, expectedSource)) {
+    private static int findRank(List<String> sources, String expectedSource) {
+        for (int i = 0; i < sources.size(); i++) {
+            if (Objects.equals(sources.get(i), expectedSource)) {
                 return i + 1;
             }
         }

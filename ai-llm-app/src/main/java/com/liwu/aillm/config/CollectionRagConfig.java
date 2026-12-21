@@ -1,5 +1,7 @@
 package com.liwu.aillm.config;
 
+import com.liwu.aillm.rag.LexicalReRanker;
+import com.liwu.aillm.rag.ReRanker;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -51,6 +53,12 @@ public class CollectionRagConfig {
     @Bean
     public EmbeddingModel embeddingModel() {
         return new AllMiniLmL6V2EmbeddingModel();
+    }
+
+    // 重排器：召回后精排，生产可替换为 cross-encoder
+    @Bean
+    public ReRanker reRanker() {
+        return new LexicalReRanker();
     }
 
     // 文档摄取器：切片+向量化存入向量库

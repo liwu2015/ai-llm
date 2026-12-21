@@ -3,6 +3,8 @@ package com.liwu.aillm.controller;
 import com.liwu.aillm.auth.AuthInterceptor;
 import com.liwu.aillm.service.CollectionAgentService;
 import com.liwu.aillm.springai.SpringAiAgentService;
+import com.liwu.aillm.structured.AgentAnswer;
+import com.liwu.aillm.structured.StructuredAgentService;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -22,6 +24,9 @@ public class CollectionAgentController {
 
     @Resource
     private SpringAiAgentService springAiAgentService;
+
+    @Resource
+    private StructuredAgentService structuredAgentService;
 
     /**
      * 催收代理聊天接口（需登录，Header 带 Authorization: Bearer token）
@@ -49,5 +54,15 @@ public class CollectionAgentController {
                                @RequestParam(required = false) String sessionId,
                                @RequestParam String question) {
         return springAiAgentService.chat(userId, sessionId, question);
+    }
+
+    /**
+     * 结构化输出版接口：返回 JSON DTO 而非裸文本，校验失败自动重试。
+     * http://127.0.0.1:8080/agent/collection/structured/chat?question=C20260710001逾期12天能减免罚息吗
+     */
+    @GetMapping("/agent/collection/structured/chat")
+    public AgentAnswer structuredChat(@RequestAttribute(AuthInterceptor.ATTR_USER_ID) String userId,
+                                      @RequestParam String question) {
+        return structuredAgentService.chat(userId, question);
     }
 }

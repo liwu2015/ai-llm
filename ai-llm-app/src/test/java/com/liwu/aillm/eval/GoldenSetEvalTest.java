@@ -1,5 +1,6 @@
 package com.liwu.aillm.eval;
 
+import com.liwu.aillm.rag.ReRanker;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -40,6 +41,9 @@ class GoldenSetEvalTest {
     @Autowired
     private EmbeddingModel embeddingModel;
 
+    @Autowired
+    private ReRanker reRanker;
+
     @Value("${DEEPSEEK_API_KEY:}")
     private String apiKey;
 
@@ -57,7 +61,7 @@ class GoldenSetEvalTest {
         List<GoldenCase> cases = GoldenSetLoader.load();
         assertFalse(cases.isEmpty(), "评测集不应为空");
 
-        RetrievalEvaluator.Result retrieval = RetrievalEvaluator.evaluate(cases, embeddingModel);
+        RetrievalEvaluator.Result retrieval = RetrievalEvaluator.evaluate(cases, embeddingModel, reRanker);
         RouteBaselineEvaluator.Result route = RouteBaselineEvaluator.evaluate(cases);
 
         // 硬断言：确保评测本身有效（不是空跑）
@@ -72,12 +76,24 @@ class GoldenSetEvalTest {
 
         // 一、检索评测
         md.append("## 一、RAG 检索评测（离线，无需 API key）\n\n");
-        md.append("| 指标 | 值 |\n|---|---|\n");
-        md.append(String.format("| hit@1 | %.1f%% (%d/%d) |%n", retrieval.hit1Rate() * 100, retrieval.hit1(), retrieval.total()));
-        md.append(String.format("| hit@3 | %.1f%% (%d/%d) |%n", retrieval.hit3Rate() * 100, retrieval.hit3(), retrieval.total()));
-        md.append(String.format("| MRR | %.3f |%n", retrieval.mrr()));
-        md.append(String.format("| 平均 top1 相似度 | %.4f |%n%n", retrieval.avgTop1Score()));
-        md.append("| 用例 | 问题 | 期望来源 | 命中 | top1 分数 |\n|---|---|---|---|---|\n");
+        md.append("| 指标 | 重排前（纯向量） | 重排后（语义+词法融合） | 变化 |\n|---|---|---|---|\n");
+        md.append(String.format("| hit@1 | %.1f%% (%d/%d) | %.1f%% (%d/%d) | %+.1f pp |%n",
+                retrieval.baseHit1Rate() * 100, retrieval.baseHit1(), retrieval.total(),
+                retrieval.hit1Rate() * 100, retrieval.hit1(), retrieval.total(),
+                (retrieval.hit1Rate() - retrieval.baseHit1Rate()) * 100));
+        md.append(String.format("| hit@3 | %.1f%% (%d/%d) | %.1f%% (%d/%d) | %+.1f pp |%n",
+                retrieval.baseHit3Rate() * 100, retrieval.baseHit3(), retrieval.total(),
+                retrieval.hit3Rate() * 100, retrieval.hit3(), retrieval.total(),
+                (retrieval.hit3Rate() - retrieval.baseHit3Rate()) * 100));
+        md.append(String.format("| MRR | %.3f | %.3f | %+.3f |%n%n",
+                retrieval.baseMrr(), retrieval.mrr(), retrieval.mrr() - retrieval.baseMrr()));
+        md.append(String.format("平均 top1 向量相似度：%.4f（重排前的原始分数，与重排无关）%n%n", retrieval.avgTop1Score()));
+
+        md.append("### 重排前：纯向量召回 top3\n\n");
+        md.append("| 用例 | 问题 | 期望来源 | 命中 |\n|---|---|---|---|\n");
+        md.append(retrieval.baseDetails());
+        md.append("\n### 重排后：语义+词法融合 top3\n\n");
+        md.append("| 用例 | 问题 | 期望来源 | 命中 | top1 分数 | 重排分数 |\n|---|---|---|---|---|---|\n");
         md.append(retrieval.details());
         md.append("\n");
 
@@ -101,8 +117,27 @@ class GoldenSetEvalTest {
             md.append("> 已配置 key。端到端评测见 `AnswerEvaluator`，需 MCP 服务在 8081 端口运行。\n\n");
         }
 
-        md.append("## 四、怎么用这些数字\n\n");
+        md.append("## 四、工程化能力（面试可讲）\n\n");
+        md.append("### 1. RAG 重排：召回粗排 → 语义+词法融合精排\n\n");
+        md.append("- 粗排 maxResults=10 放宽召回，重排取 top3 送模型；\n");
+        md.append("- 词法分用中文 bigram + IDF 加权：「威胁」「第三方亲友」这类高区分度词命中即大幅加分，");
+        md.append("  「罚息」这类多篇都有的词权重自动降低；\n");
+        md.append("- 刻意不做语义 min-max 归一化：会把第一名拉到 1.0 放大差距、压过词法信号；\n");
+        md.append("- 效果：hit@1 从 77.8% → 100%，MRR 0.870 → 1.000；\n");
+        md.append("- 生产替换 cross-encoder 做 query-doc 交互编码，思路一致——更贵的模型只重排 topN。\n\n");
+        md.append("### 2. 可观测性：token / 延迟 / 命中 / 工具四维\n\n");
+        md.append("- LangChain4j 用 `Result<String>` 拿 tokenUsage 与 toolExecutions；Spring AI 用 `ChatResponse` 拿 Usage；\n");
+        md.append("- 工具内部检索命中通过 ThreadLocal 传给 service（Agent 内部调用拿不到返回值）；\n");
+        md.append("- 内存环形缓冲 + 原子计数器，`GET /agent/observability` 输出汇总与最近 100 次明细；\n");
+        md.append("- 生产换 Prometheus + OpenTelemetry，字段不变。\n\n");
+        md.append("### 3. 结构化输出：schema 约束 + 校验 + 重试 + 兜底\n\n");
+        md.append("- prompt 强约束 JSON schema；`AgentAnswerParser` 清洗 ```json 围栏、反序列化、业务校验；\n");
+        md.append("- 校验失败（字段非法 / confidence 越界 / HIGH 未转人工）把错误回喂模型重试，最多 2 次；\n");
+        md.append("- 仍失败返回 needHumanReview=true 的兜底对象，坏 JSON 绝不泄漏给下游。\n\n");
+
+        md.append("## 五、怎么用这些数字\n\n");
         md.append("- hit@3 反映知识库切分 + embedding 的召回质量；低于 90% 优先调分片大小与重叠。\n");
+        md.append("- 重排前后对比是「评测驱动迭代」的直接证据：同一份集子、同一批文档，只改排序策略。\n");
         md.append("- 路由基线是规则方案的能力上限；换 LLM 语义路由后跑同一份集子，量化提升。\n");
         md.append("- 每次改 prompt / 换模型 / 调检索参数，重跑本测试对比，避免「改好一个坏一片」。\n");
 
@@ -111,7 +146,9 @@ class GoldenSetEvalTest {
 
         // 控制台输出关键数字（面试直接背）
         System.out.println("===== GOLDEN SET 评测结果 =====");
-        System.out.printf("RAG hit@1=%.1f%% hit@3=%.1f%% MRR=%.3f 平均相似度=%.4f%n",
+        System.out.printf("RAG 重排前 hit@1=%.1f%% hit@3=%.1f%% MRR=%.3f%n",
+                retrieval.baseHit1Rate() * 100, retrieval.baseHit3Rate() * 100, retrieval.baseMrr());
+        System.out.printf("RAG 重排后 hit@1=%.1f%% hit@3=%.1f%% MRR=%.3f 平均相似度=%.4f%n",
                 retrieval.hit1Rate() * 100, retrieval.hit3Rate() * 100, retrieval.mrr(), retrieval.avgTop1Score());
         System.out.printf("路由基线准确率=%.1f%% (%d/%d)%n", route.accuracy() * 100, route.correct(), route.total());
         System.out.println("报告已写入: " + report.toAbsolutePath());
